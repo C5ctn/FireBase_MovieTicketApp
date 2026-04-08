@@ -1,6 +1,10 @@
 package com.example.firebase;
 
+import android.app.AlarmManager;
+import android.app.PendingIntent;
+import android.content.Context;
 import android.content.Intent;
+import android.os.Build;
 import android.os.Bundle;
 import android.util.Log;
 import android.widget.Button;
@@ -32,7 +36,7 @@ public class MainActivity extends AppCompatActivity {
     private FirebaseFirestore db;
     private FirebaseAuth mAuth;
     private FloatingActionButton fabLogout;
-    private Button btnSeedData; // Nút tạm thời để tạo dữ liệu
+    private Button btnTestNotify;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -44,9 +48,7 @@ public class MainActivity extends AppCompatActivity {
 
         rvMovies = findViewById(R.id.rvMovies);
         fabLogout = findViewById(R.id.fabLogout);
-
-        // Bạn có thể thêm một nút vào layout hoặc gọi trực tiếp ở đây để tạo dữ liệu mẫu
-        // Ở đây mình sẽ tạo dữ liệu nếu danh sách phim đang trống
+        btnTestNotify = findViewById(R.id.btnTestNotify);
 
         movieList = new ArrayList<>();
         movieAdapter = new MovieAdapter(movieList);
@@ -61,8 +63,34 @@ public class MainActivity extends AppCompatActivity {
             finish();
         });
 
-        // Gọi hàm này 1 lần duy nhất để tạo dữ liệu lên Firebase của bạn
-        // seedSampleData();
+        if (btnTestNotify != null) {
+            btnTestNotify.setOnClickListener(v -> {
+                Toast.makeText(this, "Thông báo sẽ xuất hiện sau 5 giây...", Toast.LENGTH_SHORT).show();
+                triggerFakeNotification();
+            });
+        }
+    }
+
+    private void triggerFakeNotification() {
+        Intent intent = new Intent(this, NotificationReceiver.class);
+        intent.putExtra("movieTitle", "Phim Test Giả Định");
+        intent.putExtra("theaterName", "Rạp Chiếu Phim Demo");
+
+        PendingIntent pendingIntent = PendingIntent.getBroadcast(
+                this,
+                (int) System.currentTimeMillis(),
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
+
+        AlarmManager alarmManager = (AlarmManager) getSystemService(Context.ALARM_SERVICE);
+        long triggerTime = System.currentTimeMillis() + 5000; // 5 giây sau
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerTime, pendingIntent);
+        } else {
+            alarmManager.setExact(AlarmManager.RTC_WAKEUP, triggerTime, pendingIntent);
+        }
     }
 
     private void loadMovies() {
@@ -78,59 +106,26 @@ public class MainActivity extends AppCompatActivity {
                         }
                         movieAdapter.notifyDataSetChanged();
 
-                        // Nếu chưa có phim nào, tự động gợi ý tạo dữ liệu mẫu
                         if (movieList.isEmpty()) {
-                            Toast.makeText(this, "Chưa có phim, đang tạo dữ liệu mẫu...", Toast.LENGTH_SHORT).show();
                             seedSampleData();
                         }
-                    } else {
-                        Toast.makeText(MainActivity.this, "Error getting movies", Toast.LENGTH_SHORT).show();
                     }
                 });
     }
 
-    /**
-     * Hàm này dùng để tạo dữ liệu mẫu cho ứng dụng của bạn lên Firestore
-     */
     private void seedSampleData() {
-        // 1. Tạo Phim
         Movie m1 = new Movie(null, "Avengers: Endgame", "Hành động, Viễn tưởng", 181,
                 "https://image.tmdb.org/t/p/w500/or06vSqzZkaScv9PccvunFezC5t.jpg",
                 "Sau những sự kiện tàn khốc của Avengers: Infinity War, vũ trụ đang bị hủy hoại...", 4.8);
 
-        Movie m2 = new Movie(null, "Spider-Man: No Way Home", "Hành động, Phiêu lưu", 148,
-                "https://image.tmdb.org/t/p/w500/1g0m2YpW71vVXxyo9Z70URKpcYg.jpg",
-                "Lần đầu tiên trong lịch sử điện ảnh của Người Nhện, danh tính của người anh hùng thân thiện hàng xóm của chúng ta bị lộ...", 4.7);
-
-        // Thêm phim vào Firestore
         db.collection("movies").add(m1).addOnSuccessListener(docRef1 -> {
             String m1Id = docRef1.getId();
-
-            db.collection("movies").add(m2).addOnSuccessListener(docRef2 -> {
-                String m2Id = docRef2.getId();
-
-                // 2. Tạo Rạp
-                Theater t1 = new Theater(null, "CGV Vincom Center", "72 Lê Thánh Tôn, Quận 1, TP.HCM");
-                Theater t2 = new Theater(null, "Lotte Cinema Landmark", "Cầu Giấy, Hà Nội");
-
-                db.collection("theaters").add(t1).addOnSuccessListener(tRef1 -> {
-                    String t1Id = tRef1.getId();
-
-                    db.collection("theaters").add(t2).addOnSuccessListener(tRef2 -> {
-                        String t2Id = tRef2.getId();
-
-                        // 3. Tạo Suất chiếu (Showtimes)
-                        // Suất chiếu 1: Phim 1 tại Rạp 1, 2 giờ sau tính từ hiện tại
-                        Showtime s1 = new Showtime(null, m1Id, t1Id, new Timestamp(new Date(System.currentTimeMillis() + 7200000)), 95000.0);
-                        // Suất chiếu 2: Phim 2 tại Rạp 2, 5 giờ sau tính từ hiện tại
-                        Showtime s2 = new Showtime(null, m2Id, t2Id, new Timestamp(new Date(System.currentTimeMillis() + 18000000)), 85000.0);
-
-                        db.collection("showtimes").add(s1);
-                        db.collection("showtimes").add(s2).addOnSuccessListener(sVoid -> {
-                            Toast.makeText(MainActivity.this, "Đã tạo dữ liệu mẫu thành công! Hãy vuốt xuống để tải lại.", Toast.LENGTH_LONG).show();
-                            loadMovies(); // Tải lại danh sách phim
-                        });
-                    });
+            Theater t1 = new Theater(null, "CGV Vincom Center", "72 Lê Thánh Tôn, Quận 1, TP.HCM");
+            db.collection("theaters").add(t1).addOnSuccessListener(tRef1 -> {
+                String t1Id = tRef1.getId();
+                Showtime s1 = new Showtime(null, m1Id, t1Id, new Timestamp(new Date(System.currentTimeMillis() + 7200000)), 95000.0);
+                db.collection("showtimes").add(s1).addOnSuccessListener(sVoid -> {
+                    loadMovies();
                 });
             });
         });
